@@ -289,6 +289,123 @@ const FOOTER_TEXT = 'I am made up of 206 words';
 })();
 
 // =====================================================================
+// editable region name on every bone page (like the home title in index.js)
+// saved per page in store.titles: { "rib.html": "My breath" }; no entry = the name from the HTML
+// =====================================================================
+(function regionNames() {
+    const TITLE_MAX = 40;    // characters; longer names would crowd Back and the counter
+    const seg = 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+    const chars = (s) => seg ? Array.from(seg.segment(s), part => part.segment) : Array.from(s);
+    const tidy = (s) => chars(s.replace(/\s+/g, ' ').trim()).slice(0, TITLE_MAX).join('');
+    const savedTitles = () => readStore().titles || {};
+
+    // Skull.html menu: captions of renamed sub-pages show their new name
+    function refreshMenu(titles) {
+        document.querySelectorAll('.skull-item[href]').forEach(link => {
+            const caption = link.querySelector('.caption');
+            if (!caption) return;
+            if (caption.dataset.original === undefined) caption.dataset.original = caption.textContent;
+            caption.textContent = titles[link.getAttribute('href')] || caption.dataset.original;
+        });
+    }
+    refreshMenu(savedTitles());
+
+    const titleEl = document.querySelector('.page-header p');
+    const isHome = document.querySelector('script[src="index.js"]');   // the home title has its own code
+    if (!titleEl || isHome) {
+        window.addEventListener('pageshow', () => refreshMenu(savedTitles()));
+        return;
+    }
+
+    const original = titleEl.textContent.trim();
+    const originalTab = document.title;
+    titleEl.dataset.original = original;          // also the placeholder while the name is empty
+    titleEl.contentEditable = 'true';
+    titleEl.spellcheck = false;
+    titleEl.setAttribute('role', 'textbox');
+    titleEl.setAttribute('aria-label', 'Page name');
+
+    function show(name) {
+        titleEl.textContent = name || original;   // Download and the poster read this text
+        document.title = name || originalTab;
+    }
+
+    function save(name) {
+        const store = readStore();                 // fresh copy, so bones saved meanwhile are kept
+        const titles = store.titles || {};
+        if (name) titles[CURRENT_PAGE] = name;
+        else delete titles[CURRENT_PAGE];
+        if (Object.keys(titles).length) store.titles = titles;
+        else delete store.titles;
+        writeStore(store);
+    }
+
+    function refresh() {
+        const titles = savedTitles();
+        refreshMenu(titles);
+        if (document.activeElement !== titleEl) show(titles[CURRENT_PAGE]);
+    }
+    refresh();
+    window.addEventListener('pageshow', refresh); // coming back with Back can show an old copy
+
+    function caretToEnd() {
+        const range = document.createRange();
+        range.selectNodeContents(titleEl);
+        range.collapse(false);
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }
+
+    // keep it to TITLE_MAX characters (not mid-composition, so Mongolian IMEs work)
+    function limit() {
+        const text = titleEl.textContent;
+        if (!text) { titleEl.innerHTML = ''; return; }      // drop a stray <br> so the placeholder shows
+        const list = chars(text);
+        if (list.length <= TITLE_MAX) return;
+        titleEl.textContent = list.slice(0, TITLE_MAX).join('');
+        caretToEnd();
+    }
+
+    let before = '';
+    titleEl.addEventListener('focus', () => { before = titleEl.textContent; });
+
+    titleEl.addEventListener('keydown', (event) => {
+        if (event.isComposing) return;
+        if (event.key === 'Enter') {                         // one line only: Enter finishes
+            event.preventDefault();
+            titleEl.blur();
+        } else if (event.key === 'Escape') {                 // cancel: back to the name before editing
+            event.preventDefault();
+            event.stopPropagation();
+            titleEl.textContent = before;
+            titleEl.blur();
+        } else if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
+            event.stopPropagation();                         // undo typing here, never the bones (global.js)
+        }
+    });
+
+    titleEl.addEventListener('input', (event) => { if (!event.isComposing) limit(); });
+    titleEl.addEventListener('compositionend', limit);
+
+    // pasting keeps only the text, and only as much as fits
+    titleEl.addEventListener('paste', (event) => {
+        event.preventDefault();
+        const text = (event.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ');
+        const room = TITLE_MAX - chars(titleEl.textContent).length + chars(String(getSelection())).length;
+        document.execCommand('insertText', false, chars(text).slice(0, Math.max(room, 0)).join(''));
+    });
+    titleEl.addEventListener('drop', (event) => event.preventDefault());
+
+    titleEl.addEventListener('blur', () => {
+        const name = tidy(titleEl.textContent);
+        const custom = name && name !== original ? name : '';   // empty or unchanged = original name
+        save(custom);
+        show(custom);
+    });
+})();
+
+// =====================================================================
 // download poster: 4:5, title on top, drawing in the middle, footer at the bottom
 // =====================================================================
 const POSTER_W = 1000;
@@ -419,9 +536,10 @@ function makePoster(art, title, background, scale) {
             const groups = {};
             entries.forEach(e => (groups[e.page] ||= []).push(e));
 
+            const titles = readStore().titles || {};     // renamed pages show their new name
             const sections = Object.entries(groups).map(([page, items]) => `
                 <section>
-                    <h3><a href="${page}">${prettify(page)}</a></h3>
+                    <h3><a href="${page}">${titles[page] ? escapeHTML(titles[page]) : prettify(page)}</a></h3>
                     <ul>
                         ${items.map(e => `
                             <li>

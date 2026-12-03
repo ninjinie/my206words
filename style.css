@@ -553,6 +553,22 @@ a {
     opacity: 0.4;
 }
 
+/* ---------- bone pages: editable region name (shared.js) ---------- */
+.page-header p[data-original] {
+    max-width: min(60vw, 520px);      /* long names wrap instead of pushing Back and the counter */
+    overflow-wrap: anywhere;
+    font-family: Garamond, Baskerville, "Baskerville Old Face", "Hoefler Text",
+                 "Times New Roman", "Dashtseden", "Noto Sans Mongolian", "Mongolian Baiti", serif;
+}
+
+.page-header p[data-original]:focus {
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);   /* faint underline; doesn't move anything */
+}
+
+.page-header p[data-original]:empty::before {
+    content: attr(data-original);     /* while empty, show the original name faintly */
+}
+
 /* ---------- contact page ---------- */
 .contact {
     flex: 1;                          /* fill the space between the navigation and the footer */
